@@ -35,13 +35,23 @@ Firebase Authentication establishes the user's identity, while database security
 
 ## Cloud Functions
 
-Firebase Cloud Functions support server-side application functionality and allow backend operations to execute independently of the frontend.
+Pondera uses three Cloud Functions for Firebase (2nd gen, Node.js 24, region `us-central1`) to power AI-weighted contribution tracking (User Story 5). They run on the server so that the Gemini API key and the contribution calculations stay out of the app, where users can't change them.
 
-Pondera includes AI-assisted task weight estimation functionality designed to evaluate task complexity, estimated effort, workload distribution, and project requirements.
+| Function | Trigger | What it does |
+| --- | --- | --- |
+| `estimateTaskWeights` | HTTPS callable, called from the app | Before a project is finished, sends the task list, project description and (optional) assignment brief or rubric to Gemini, which estimates each task's share of the work. Writes `estimated_*` fields to each task and a report to `projects/{id}/weightEstimates`. |
+| `analyzeContributions` | HTTPS callable, called from the app | After the final submission is uploaded, sends the completed tasks (with students anonymized) and the submission to Gemini, which weights each task. Writes `ai_weight` and `weight_reasoning` to each task, calculates each student's contribution percentage, and saves a report to `projects/{id}/contributionReports`. |
+| `overrideTaskWeight` | HTTPS callable, called from the app | Lets an instructor of the project's class set or clear a manual weight for one task, then recalculates the latest contribution report. |
 
-The database supports storing estimation results, reasoning, confidence levels, and workload imbalance indicators.
+**How they're secured:** callable functions verify the user's Firebase Auth ID token automatically, and each function checks that the caller is a project member or instructor (instructor only, for overrides). Firestore rules block clients from writing any weight fields or reports, so only these functions can change them.
 
-Specific function names, triggers, source code, request formats, and deployment procedures are documented in the API Documentation section.
+**Code:** `index.js` contains all three functions. `contributionPrompt.js` and `estimatePrompt.js` hold the Gemini model setting (`gemini-3.8-flash`), the system prompts and the response schemas. Dependencies are `firebase-functions`, `firebase-admin` and `@google/genai`.
+
+**API key:** the Gemini key is stored in Google Cloud Secret Manager as `GEMINI_API_KEY` and is available only to `estimateTaskWeights` and `analyzeContributions`. It's never in the app or the repo.
+
+**Deployment:** from the `functions` folder, run `npm run deploy` (all functions) or `npm run deploy:estimate` (`estimateTaskWeights` only). Set or rotate the key with `firebase functions:secrets:set GEMINI_API_KEY`, then redeploy.
+
+Request and response formats, error codes and JSON schemas for each function are on the API Documentation page.
 
 [View API Documentation](API-Documentation)
 
